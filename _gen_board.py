@@ -35,6 +35,16 @@ def main():
         dates = [args.date]
 
     data = write_history(build(dates))
+    # P24 概念库：成员明细拆写 concepts.json（前端懒加载），payload 只留 index/hot
+    concept_detail = (data.get("conceptlib") or {}).pop("detail", {})
+    concept_json = json.dumps({"updated": (data.get("conceptlib") or {}).get("updated", ""),
+                               "map": concept_detail}, ensure_ascii=False, separators=(",", ":"))
+    for out_dir in {os.path.dirname(OUT), os.path.join(BASE, "public")}:
+        try:
+            with open(os.path.join(out_dir, "concepts.json"), "w", encoding="utf-8") as f:
+                f.write(concept_json)
+        except OSError as e:
+            print(f"[警告] concepts.json 写入失败 {out_dir}: {e}")
     html = TEMPLATE.replace("__DATA__", json.dumps(data, ensure_ascii=False))
     # 供应链安全：gsap 内联（CDN 被墙时页面动画失效/白屏风险），本地 assets 优先，缺失时回退 CDN
     gsap_path = os.path.join(BASE, "assets", "gsap.min.js")

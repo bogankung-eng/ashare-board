@@ -46,7 +46,10 @@ IDX = {
 
 
 def get_conn():
-    conn = sqlite3.connect(DB)
+    # check_same_thread=False：P24 概念库采集在线程看门狗内写库（逐步 commit、幂等 REPLACE，
+    # 超时放弃后残留线程最多多写一轮，进程退出即清理）。
+    # timeout=30：每日自动化与概念库采集可能并发，遇写锁阻塞等待而非立刻失败。
+    conn = sqlite3.connect(DB, check_same_thread=False, timeout=30)
     conn.execute(
         "CREATE TABLE IF NOT EXISTS pool_daily("
         "date TEXT, pool_type TEXT, code TEXT, name TEXT, data_json TEXT, "
@@ -142,6 +145,25 @@ def get_conn():
         "CREATE TABLE IF NOT EXISTS rss_status("
         "date TEXT, source TEXT, track TEXT, track_name TEXT, ok INT, count INT, "
         "err TEXT, ms INT, PRIMARY KEY(date, source))"
+    )
+    # P24 概念库（目录=同花顺375+新浪独有；成分=新浪全量+同花顺首屏领涨；驱动事件=同花顺摘要）
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS concepts("
+        "code TEXT PRIMARY KEY, name TEXT, src TEXT, updated TEXT, "
+        "sina_label TEXT, pct REAL)"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS concept_drive("
+        "name TEXT PRIMARY KEY, drive TEXT, cons_n INT, updated TEXT)"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS concept_cons("
+        "concept_code TEXT, stock_code TEXT, stock_name TEXT, src TEXT, updated TEXT, "
+        "PRIMARY KEY(concept_code, stock_code))"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS concept_status("
+        "date TEXT, step TEXT, ok INT, n INT, ms INT, PRIMARY KEY(date, step))"
     )
     return conn
 
@@ -275,6 +297,20 @@ def fetch_radar(conn, date_str, now):
     except Exception as e:  # noqa: BLE001
         conn.rollback()
         print(f"[警告] 资讯雷达入库失败（不影响盘后数据）：{e}", flush=True)
+
+
+def fetch_conceptlib(conn, date_str, full=False):
+    """P24 概念库采集：失败隔离 + 墙钟封顶，不影响盘后行情采集；非交易日也可刷新。"""
+    try:
+        from boardlib import conceptlib
+        steps = _call_timeout(lambda: conceptlib.collect(conn, date_str, full=full), 900)
+    except Exception as e:  # noqa: BLE001
+        print(f"[警告] 概念库采集失败（不影响盘后数据）：{e}", flush=True)
+        return
+    print(f"[OK] 概念库 目录{steps.get('catalog', 0)}+新浪独有{steps.get('sina_cat', 0)} "
+          f"驱动{steps.get('drive', 0)} 新浪成分{steps.get('sina', 0)} "
+          f"ths领涨{steps.get('lead', 0)}(失败{steps.get('lead_fail', 0)}) "
+          f"{steps.get('ms', 0) / 1000:.1f}s", flush=True)
 
 
 def load_trade_cal(conn):
@@ -772,6 +808,8 @@ def main():
     ap.add_argument("--date", default=date.today().strftime("%Y%m%d"), help="YYYYMMDD")
     ap.add_argument("--force", action="store_true", help="强制重采（覆盖当日已有数据）")
     ap.add_argument("--rss-only", action="store_true", help="只刷新资讯雷达消息面（非交易日也可用）")
+    ap.add_argument("--concept-only", action="store_true", help="只刷新概念库（非交易日也可用）")
+    ap.add_argument("--cons-full", action="store_true", help="概念库冷启动：同花顺首屏领涨全量抓（约 4 分钟）")
     args = ap.parse_args()
     date_str = args.date
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -781,13 +819,18 @@ def main():
         fetch_radar(conn, date_str, now)
         conn.close()
         return
+    if args.concept_only:
+        fetch_conceptlib(conn, date_str, full=args.cons_full)
+        conn.close()
+        return
     if ak is None:
         print("[错误] 缺少 akshare，无法采集盘后行情；仅 --rss-only 可独立运行")
         conn.close()
         return
 
-    # P19 消息面：放在交易日历判断之前，周末也照常刷新（对周一开盘最关键）
+    # P19 消息面 + P24 概念库：放在交易日历判断之前，周末也照常刷新（对周一开盘最关键）
     fetch_radar(conn, date_str, now)
+    fetch_conceptlib(conn, date_str, full=args.cons_full)
     cal = load_trade_cal(conn)
 
     if date_str not in cal:
