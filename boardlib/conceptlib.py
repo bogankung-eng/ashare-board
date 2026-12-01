@@ -111,7 +111,7 @@ def _sina_get(url):
 
 
 def fetch_sina_cons(label):
-    """新浪概念全量成分股（JSON 直抓，自动翻页）。返回 [(code6, name)]。"""
+    """新浪概念全量成分股（JSON 直抓，自动翻页）。返回 [(code6, name, pct)]。"""
     out = []
     pages = SINA_MAX_PAGES
     for page in range(1, pages + 1):
@@ -128,23 +128,32 @@ def fetch_sina_cons(label):
             sym = str(r.get("code") or r.get("symbol") or "")
             code = sym[-6:]
             if code.isdigit():
-                out.append((code, str(r.get("name") or "").strip()))
+                try:
+                    pct = round(float(r.get("changepercent") or 0), 2)
+                except (TypeError, ValueError):
+                    pct = 0.0
+                out.append((code, str(r.get("name") or "").strip(), pct))
         if len(rows) < SINA_PAGE:
             break
         time.sleep(DEFAULT_SINA_SLEEP)
     # 去重保序
     seen = set()
     uniq = []
-    for c, n in out:
+    for c, n, _p in out:
         if c not in seen:
             seen.add(c)
-            uniq.append((c, n))
+            uniq.append((c, n, _p))
     return uniq
 
 
 # ---------------------------------------------------------------- 主入口
 def collect(conn, date_str, full=False, lead_limit=80,
             lead_sleep=DEFAULT_LEAD_SLEEP, sina_sleep=DEFAULT_SINA_SLEEP):
+    # 兼容旧表结构：concept_cons 补 pct 快照列（新浪采集时刻的当日涨幅）
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(concept_cons)")]
+    if cols and "pct" not in cols:
+        conn.execute("ALTER TABLE concept_cons ADD COLUMN pct REAL")
+        conn.commit()
     """概念库采集主入口（失败隔离，逐步落库）。
 
     full=True：同花顺首屏领涨全量抓（冷启动，约 4 分钟）。
@@ -200,13 +209,13 @@ def collect(conn, date_str, full=False, lead_limit=80,
         for label, (code, name, pct, src) in sina_map.items():
             try:
                 cons = fetch_sina_cons(label)
-                rows.extend((code, c, n, "sina", now) for c, n in cons)
+                rows.extend((code, c, n, "sina", now, p) for c, n, p in cons)
                 time.sleep(sina_sleep)
             except Exception as e:  # noqa: BLE001
                 print(f"[警告] 新浪成分 {name} 失败：{e}", flush=True)
         conn.executemany(
-            "INSERT OR REPLACE INTO concept_cons(concept_code,stock_code,stock_name,src,updated)"
-            " VALUES (?,?,?,?,?)", rows)
+            "INSERT OR REPLACE INTO concept_cons(concept_code,stock_code,stock_name,src,updated,pct)"
+            " VALUES (?,?,?,?,?,?)", rows)
         conn.commit()
         steps["sina"] = len(rows)
     except Exception as e:  # noqa: BLE001

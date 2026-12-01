@@ -1856,9 +1856,9 @@ def load_conceptlib(conn, days, dates):
              conn.execute("SELECT name,drive,cons_n FROM concept_drive")}
     cats = conn.execute("SELECT code,name,src,updated FROM concepts").fetchall()
     cons = {}
-    for cc, sc, sn, src in conn.execute(
-            "SELECT concept_code,stock_code,stock_name,src FROM concept_cons"):
-        cons.setdefault(cc, {})[sc] = (sn, src)
+    for cc, sc, sn, src, sp in conn.execute(
+            "SELECT concept_code,stock_code,stock_name,src,pct FROM concept_cons"):
+        cons.setdefault(cc, {})[sc] = (sn, src, sp)
     reasons = [(str(c), str(r)) for c, r in conn.execute(
         "SELECT code,reason FROM zt_reasons WHERE date=?", (today,))]
 
@@ -1870,12 +1870,14 @@ def load_conceptlib(conn, days, dates):
         if len(kw) >= 2:
             for zcode, zreason in reasons:
                 if kw in zreason and zcode not in mem:
-                    mem[zcode] = ("", "zt")
+                    mem[zcode] = ("", "zt", None)
         rows = []
         zt_n = up5 = 0
         pcts = []
-        for sc, (sn, sr) in mem.items():
+        for sc, (sn, sr, sp) in mem.items():
             p = pct_map.get(sc)
+            if p is None and sp is not None:
+                p = round(float(sp), 2)
             is_zt = 1 if sc in zt_set else 0
             if is_zt:
                 zt_n += 1
@@ -1895,7 +1897,15 @@ def load_conceptlib(conn, days, dates):
 
     index.sort(key=lambda r: (-r[3], -r[4], -r[5], r[1]))
     hot = []
-    for code, name, n_cons, zt_n, up5, avg, src, drv, dcons_n in index[:40]:
+    # 状态标签/市场分类不是题材：摘帽、股通、预增预降、各类重仓与股本状态（真实反查假象来源）
+    non_theme = ("摘帽", "股通", "预增", "预降", "ST", "次新", "融资融券", "参股金融", "含H", "含B",
+                 "重仓", "央企", "超大盘", "高校背景", "外资背景", "送转", "解禁", "准ST", "未股改",
+                 "股期", "三板精选", "含可转债", "同花顺漂亮", "MSCI", "标普", "富时")
+    for code, name, n_cons, zt_n, up5, avg, src, drv, dcons_n in index[:80]:
+        if n_cons > 300 or n_cons < 15:  # 宽泛分类剔除；成员过少=反查假象（涨停率虚高不可信）
+            continue
+        if any(k in name for k in non_theme):
+            continue
         if zt_n <= 0 and up5 <= 0:
             break
         leaders = []
@@ -1978,6 +1988,7 @@ def build(dates):
     patterns = patterns_mod.detect(conn, dates)
     # P24 概念库：index 进 payload，成员明细由 _gen_board 拆写 concepts.json（懒加载）
     conceptlib, concept_detail = load_conceptlib(conn, days, dates)
+    conceptlib["detail"] = concept_detail  # _gen_board 拆写 concepts.json 后 pop 掉
     conn.close()
     return {"dates": dates, "days": days, "trend": trend, "value": value, "movement": movement,
             "lowpos": lowpos, "screener": screener, "news": news, "radar": radar_data,

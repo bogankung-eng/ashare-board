@@ -457,7 +457,7 @@ TEMPLATE = r"""<!DOCTYPE html>
   .mini-list .row{padding:3px 0; border-bottom:1px dashed var(--line); display:flex; gap:6px; align-items:center;}
   .mini-list .row:last-child{border-bottom:none;}
   .mini-list .c{color:var(--ink3); font-family:Consolas,monospace; font-size:var(--bui-type-c1);}
-  .tabs-wrap input{display:none;}
+  .tabs-wrap input[type=radio]{display:none;}  /* P15 本意只藏 tab radio；P24 概念库搜索框曾被误伤 */
   .tabs{display:flex; gap:0; margin:0 0 12px; border:1px solid var(--line); border-radius:var(--bui-radius-md); overflow:hidden; background:var(--card); width:fit-content;}
   .tabs label{display:inline-block; padding:8px 20px; border-right:1px solid var(--line); cursor:pointer; font-size:var(--bui-type-hl); background:var(--card); color:var(--ink2); user-select:none; font-weight:500;}
   .tabs label:last-child{border-right:none;}
@@ -2306,6 +2306,10 @@ window.BOARD_DATA = __DATA__;
     var t = ev.target && ev.target.closest ? ev.target.closest(".cp-row,.cp-hot-card") : null;
     if (t && t.getAttribute("data-cp")) cpToggle(t.getAttribute("data-cp"));
   });
+  var cpSearch = document.getElementById("cp-search");
+  if (cpSearch) cpSearch.addEventListener("input", function () { renderConcept(); });
+  var cpSort = document.getElementById("cp-sort");
+  if (cpSort) cpSort.addEventListener("change", function () { renderConcept(); });
 
   function renderPtBar() {
     var bar = document.getElementById("pt-alert-bar");
