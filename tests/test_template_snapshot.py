@@ -33,6 +33,15 @@ def test_source_files_exist():
         assert os.path.isfile(os.path.join(TPL_DIR, name)), name
 
 
+def test_template_is_thin_shell():
+    """P26-④ 实测坑：git rebase 会用远端 auto 提交的巨石版覆盖薄壳（当时产物静默回退）。
+    本测试确保 template.py 始终是薄壳，巨石版一出现立即报警。"""
+    tpl_py = os.path.join(os.path.dirname(TPL_DIR), "template.py")
+    src = open(tpl_py, encoding="utf-8").read()
+    assert "from boardlib.tpl.assemble import assemble" in src
+    assert len(src) < 2000, "template.py 被巨石覆盖（%d bytes），请重写为薄壳" % len(src)
+
+
 def test_styles_not_empty_and_css_balanced():
     css = assemble_mod._read("styles.css")
     assert len(css) > 50000
