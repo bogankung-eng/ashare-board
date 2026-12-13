@@ -2039,54 +2039,6 @@ window.BOARD_DATA = {"dates": ["20260817", "20260818", "20260819", "20260820", "
     box.innerHTML = html;
   }
 
-  function renderCycle() {
-    var box = document.getElementById("cycle-card");
-    if (!box) return;
-    var ds = (data.dates || []).filter(function (d) { return data.days[d]; }).slice(-10);
-    if (ds.length < 3) { box.innerHTML = '<div style="font-weight:600;font-size:var(--bui-type-t1);">情绪周期轨迹</div><div class="empty">数据积累中</div>'; return; }
-    var html = '<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;">' +
-      '<div style="font-weight:600;font-size:var(--bui-type-t1);">情绪周期轨迹 <span style="font-size:var(--bui-type-c1);color:var(--ink3);font-weight:400;">近' + ds.length + '个交易日 · 涨停/跌停柱 + 最高板 + 情绪标签</span></div></div>';
-    var maxN = 1;
-    ds.forEach(function (d) {
-      var s = data.days[d].sent;
-      maxN = Math.max(maxN, s.zt, s.dt);
-    });
-    html += '<div class="cycle-wrap">';
-    ds.forEach(function (d) {
-      var s = data.days[d].sent;
-      var ztH = Math.max(3, Math.round(s.zt / maxN * 74));
-      var dtH = Math.max(3, Math.round(s.dt / maxN * 74));
-      var tagCls = "tag-" + (s.tag_cls || "flat");
-      var cur = (d === data.dates[data.dates.length - 1]);
-      html += '<div class="cycle-day' + (cur ? ' cycle-cur' : '') + '" title="' + d + ' 涨停' + s.zt + ' 跌停' + s.dt + ' ' + s.tag + '">' +
-        '<div class="c-bars">' +
-        '<div class="c-bar zt" style="height:' + ztH + 'px"></div>' +
-        '<div class="c-bar dt" style="height:' + dtH + 'px"></div>' +
-        '</div>' +
-        '<div class="c-maxlb">' + (s.max_lb > 0 ? s.max_lb + '板' : '-') + '</div>' +
-        '<span class="c-tag ' + tagCls + '">' + (s.tag.length > 4 ? s.tag.slice(0, 4) : s.tag) + '</span>' +
-        '<div class="c-label">' + d.slice(4) + '</div>' +
-        '</div>';
-    });
-    html += '</div>';
-    html += '<div class="cycle-hint">柱高 = 涨停(红)/跌停(绿)家数 · 数字 = 当日最高板 · 标签 = 情绪状态（当前日高亮）</div>';
-    box.innerHTML = html;
-  }
-
-  var curView = "stage";
-
-  var focusTab = "focus";
-  window.setFocusTab = function (t) {
-    focusTab = t;
-    document.querySelectorAll(".scr-btn[data-f]").forEach(function (b) {
-      b.classList.toggle("active", b.getAttribute("data-f") === t);
-    });
-    ["focus", "np", "tlp", "cu"].forEach(function (k) {
-      var el = document.getElementById("ftab-" + k);
-      if (el) el.style.display = (k === t ? "" : "none");
-    });
-  };
-
   function showView(name) {
     curView = name;
     document.querySelectorAll(".view").forEach(function (v) { v.style.display = "none"; });
@@ -2421,6 +2373,54 @@ window.BOARD_DATA = {"dates": ["20260817", "20260818", "20260819", "20260820", "
     box.innerHTML = html;
   }
 
+  function renderCycle() {
+    var box = document.getElementById("cycle-track");
+    if (!box) return;
+    var ds = (data.dates || []).filter(function (d) { return data.days[d]; }).slice(-10);
+    if (ds.length < 3) { box.innerHTML = '<div style="font-weight:600;font-size:var(--bui-type-t1);">情绪周期轨迹</div><div class="empty">数据积累中</div>'; return; }
+    var html = '<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;">' +
+      '<div style="font-weight:600;font-size:var(--bui-type-t1);">情绪周期轨迹 <span style="font-size:var(--bui-type-c1);color:var(--ink3);font-weight:400;">近' + ds.length + '个交易日 · 涨停/跌停柱 + 最高板 + 情绪标签</span></div></div>';
+    var maxN = 1;
+    ds.forEach(function (d) {
+      var s = data.days[d].sent;
+      maxN = Math.max(maxN, s.zt, s.dt);
+    });
+    html += '<div class="cycle-wrap">';
+    ds.forEach(function (d) {
+      var s = data.days[d].sent;
+      var ztH = Math.max(3, Math.round(s.zt / maxN * 74));
+      var dtH = Math.max(3, Math.round(s.dt / maxN * 74));
+      var tagCls = "tag-" + (s.tag_cls || "flat");
+      var cur = (d === data.dates[data.dates.length - 1]);
+      html += '<div class="cycle-day' + (cur ? ' cycle-cur' : '') + '" title="' + d + ' 涨停' + s.zt + ' 跌停' + s.dt + ' ' + s.tag + '">' +
+        '<div class="c-bars">' +
+        '<div class="c-bar zt" style="height:' + ztH + 'px"></div>' +
+        '<div class="c-bar dt" style="height:' + dtH + 'px"></div>' +
+        '</div>' +
+        '<div class="c-maxlb">' + (s.max_lb > 0 ? s.max_lb + '板' : '-') + '</div>' +
+        '<span class="c-tag ' + tagCls + '">' + (s.tag.length > 4 ? s.tag.slice(0, 4) : s.tag) + '</span>' +
+        '<div class="c-label">' + d.slice(4) + '</div>' +
+        '</div>';
+    });
+    html += '</div>';
+    html += '<div class="cycle-hint">柱高 = 涨停(红)/跌停(绿)家数 · 数字 = 当日最高板 · 标签 = 情绪状态（当前日高亮）</div>';
+    box.innerHTML = html;
+  }
+
+  var curView = "stage";
+
+  var focusTab = "focus";
+  window.setFocusTab = function (t) {
+    focusTab = t;
+    document.querySelectorAll(".scr-btn[data-f]").forEach(function (b) {
+      b.classList.toggle("active", b.getAttribute("data-f") === t);
+    });
+    ["focus", "np", "tlp", "cu"].forEach(function (k) {
+      var el = document.getElementById("ftab-" + k);
+      if (el) el.style.display = (k === t ? "" : "none");
+    });
+  };
+
   function renderCycleView() {
     if (curView !== "cycle") return;
     var box = document.getElementById("cycle-body");
@@ -2434,12 +2434,9 @@ window.BOARD_DATA = {"dates": ["20260817", "20260818", "20260819", "20260820", "
       '<div class="metric-card"><div class="lab">最高板</div><div class="val">' + s.max_lb + '板</div></div>' +
       '<div class="metric-card"><div class="lab">情绪</div><div class="val" style="font-size:var(--bui-type-t1);color:var(--up);">' + s.tag + '</div></div>' +
       '</div>';
-    html += '<div class="grp"><div class="grp-head g-lb3">情绪周期轨迹 · 近 10 日</div></div>';
+    html += '<div class="grp"><div class="grp-head g-lb3">情绪周期轨迹 · 近 10 日</div></div><div id="cycle-track"></div>';
     box.innerHTML = html;
-    document.getElementById("cycle-card") && (function(){
-      var old = document.getElementById("cycle-card");
-      if (old) old.innerHTML = "";
-    })();
+    renderCycle();  // P26-⑤：复活完整轨迹柱图（原 #cycle-card 容器缺失沦为死代码，现渲染到 #cycle-track）
   }
 
   /* ===== P20 周期锚定链：只回答「这条关系链还活着吗」 ===== */
