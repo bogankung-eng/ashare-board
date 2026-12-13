@@ -275,6 +275,19 @@ def fetch_radar(conn, date_str, now):
     try:
         from boardlib import radar
         cfg = radar.load_sources()
+        # P26-⑤ 死源自动剔除：最近 14 天至少 5 次采集且全部失败的源跳过；
+        # 每月 1 日全量重试一轮（重置认知，源站可能恢复）。实测死源占比曾达 49~51%。
+        dead = set()
+        if date_str[8:10] != "01":
+            for (sname,) in conn.execute(
+                    "SELECT source FROM rss_status WHERE date >= ? GROUP BY source "
+                    "HAVING COUNT(*) >= 5 AND SUM(ok) = 0",
+                    ((datetime.now() - timedelta(days=14)).strftime("%Y%m%d"),)):
+                dead.add(str(sname))
+        if dead:
+            all_srcs = cfg.get("sources", [])
+            cfg["sources"] = [s for s in all_srcs if s.get("name") not in dead]
+            print(f"[OK] 资讯雷达剔除 {len(dead)} 个连续失败源（{len(all_srcs)}→{len(cfg['sources'])}）", flush=True)
         items, status = _call_timeout(lambda: radar.fetch_all(cfg), radar.TOTAL_TIMEOUT)
     except Exception as e:  # noqa: BLE001
         print(f"[警告] 资讯雷达采集失败（不影响盘后数据）：{e}", flush=True)
@@ -292,7 +305,8 @@ def fetch_radar(conn, date_str, now):
               s["count"], str(s["err"])[:120], s["ms"]) for s in status])
         cutoff = (datetime.now() - timedelta(days=7)).strftime("%Y-%m-%d")
         conn.execute("DELETE FROM rss_news WHERE pub_time < ?", (cutoff,))
-        conn.execute("DELETE FROM rss_status WHERE date < ?", (cutoff.replace("-", ""),))
+        cutoff21 = (datetime.now() - timedelta(days=21)).strftime("%Y%m%d")
+        conn.execute("DELETE FROM rss_status WHERE date < ?", (cutoff21,))  # P26-⑤：21 天窗口支撑死源判定
         conn.commit()
         good = sum(1 for s in status if s["ok"])
         print(f"[OK] 资讯雷达 {len(items)} 条 / 可用源 {good}/{len(status)}", flush=True)
