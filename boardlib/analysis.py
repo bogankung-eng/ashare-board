@@ -2,6 +2,7 @@
 """分析函数层（P11b 拆分，逐字节搬运自 _gen_board.py）。"""
 import json
 import os
+import re
 import sqlite3
 from datetime import datetime
 
@@ -1652,21 +1653,29 @@ def write_history(data, out_dirs=None):
         if os.path.isdir(od):
             for fn in os.listdir(od):
                 if fn.startswith("history_") and fn.endswith(".json"):
-                    all_months.add(fn[8:16])
+                    ym = fn[8:-5]
+                    if re.match(r"^\d{6}$", ym):
+                        all_months.add(ym)  # P26 修复：假月份垃圾不再自增殖
     for ym in sorted(all_months):
         merged = {}
+        old_texts = {}
         for od in out_dirs:
             fp = os.path.join(od, f"history_{ym}.json")
             if os.path.exists(fp):
                 try:
-                    merged.update(json.load(open(fp, encoding="utf-8")))
+                    txt = open(fp, encoding="utf-8").read()
+                    old_texts[od] = txt
+                    merged.update(json.loads(txt))
                 except Exception:
                     pass
         merged.update(by_month.get(ym, {}))
+        payload = json.dumps(merged, ensure_ascii=False, separators=(",", ":"))
         for od in out_dirs:
+            if old_texts.get(od) == payload:
+                continue  # P26：内容未变跳过重写（月度文件每天省 ~6s 序列化）
             os.makedirs(od, exist_ok=True)
             with open(os.path.join(od, f"history_{ym}.json"), "w", encoding="utf-8") as f:
-                json.dump(merged, f, ensure_ascii=False, separators=(",", ":"))
+                f.write(payload)
     keep = sorted(days)[-RECENT_DAYS:]
     trimmed = dict(data)
     trimmed["days"] = {d: days[d] for d in keep}
@@ -1918,10 +1927,50 @@ def load_conceptlib(conn, days, dates):
                     "up5": up5, "avg": avg, "drive": drv, "leaders": leaders})
     return {"updated": today, "index": index, "hot": hot}, detail
 
+def _load_history_days(want):
+    """P26 增量构建：从已生成的月度分片读回历史 day 结构。
+
+    历史交易日内容永远不变，每天全量重算是纯浪费（实测 analyze_seats 3.22s 中 99%
+    在重算不变历史）。分片缺失的日子自动回退全量计算（首次运行/缺失时健壮）。"""
+    out = {}
+    if not want:
+        return out
+    by_month = {}
+    for d in want:
+        by_month.setdefault(d[:6], []).append(d)
+    for od in (os.path.join(BASE, "public", "data", "history"),
+               os.path.join(BASE, "data", "history")):
+        if not os.path.isdir(od):
+            continue
+        for fn in os.listdir(od):
+            if not (fn.startswith("history_") and fn.endswith(".json")):
+                continue
+            ym = fn[8:-5]
+            if not re.match(r"^\d{6}$", ym):
+                continue  # P26 修复：history_202608.j.json 类垃圾假月份不再被解析
+            if ym not in by_month:
+                continue
+            try:
+                data_m = json.load(open(os.path.join(od, fn), encoding="utf-8"))
+            except Exception:
+                continue
+            for d in by_month[ym]:
+                if d in data_m and d not in out:
+                    out[d] = data_m[d]
+    return out
+
+
 def build(dates):
     conn = sqlite3.connect(DB)
+    conn.execute("PRAGMA journal_mode=WAL")  # P26：幂等，读写不互斥
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_kline_date ON kline(date)")  # P26：幂等，生成进程独立跑时也建
     days = {}
+    # P26 增量构建：历史日从月度分片读回（byte 等价），仅最新交易日全量分析
+    hist = _load_history_days(dates[:-1]) if len(dates) > 1 else {}
     for d in dates:
+        if d in hist:
+            days[d] = hist[d]
+            continue
         pools, breadth = load_day(conn, d)
         # P7: 注入真实涨停原因（同花顺揭秘；缺数个股保留行业归因回退）
         ztr = {str(c): rs for c, rs in conn.execute(

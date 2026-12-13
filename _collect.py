@@ -50,6 +50,7 @@ def get_conn():
     # 超时放弃后残留线程最多多写一轮，进程退出即清理）。
     # timeout=30：每日自动化与概念库采集可能并发，遇写锁阻塞等待而非立刻失败。
     conn = sqlite3.connect(DB, check_same_thread=False, timeout=30)
+    conn.execute("PRAGMA journal_mode=WAL")  # P26：读写不互斥，自动化与手动采集并发不再锁冲突
     conn.execute(
         "CREATE TABLE IF NOT EXISTS pool_daily("
         "date TEXT, pool_type TEXT, code TEXT, name TEXT, data_json TEXT, "
@@ -95,6 +96,7 @@ def get_conn():
         "code TEXT, date TEXT, open REAL, high REAL, low REAL, close REAL, "
         "volume REAL, amount REAL, pct REAL, PRIMARY KEY(code, date))"
     )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_kline_date ON kline(date)")  # P26：WHERE date= 全表扫 84ms→0.1ms
     conn.execute(
         "CREATE TABLE IF NOT EXISTS trend_cand("
         "date TEXT, code TEXT, name TEXT, PRIMARY KEY(date, code))"
