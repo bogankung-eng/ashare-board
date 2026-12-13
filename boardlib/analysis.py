@@ -201,7 +201,27 @@ def analyze_trend(conn):
             "lv": lv, "ma20": round(ma20, 2), "ma60": round(ma60, 2),
         })
     pool.sort(key=lambda x: -x["score"])
-    return {"idx": idx, "pool": pool, "bench20": bench20}
+    # P26-③ 数组化 + 无信号弱条裁剪：14 个字段全部被前端消费，无法删字段；
+    # 但「无任何信号且评分低的平庸条目」占大多数且永远沉在列表尾部。前端入口一次性还原。
+    _LV = {"弱": 0, "中": 1, "强": 2}
+    slim = []
+    for r in pool:
+        if not (r.get("bull") or r.get("breakout") or r.get("pullback") or r.get("high60")
+                or (r.get("score") or 0) >= 6):
+            continue
+        slim.append([
+            r.get("code"), r.get("名称"),
+            round(r.get("close") or 0, 2), round(r.get("pct20") or 0, 2),
+            round(r.get("rs") or 0, 2), round(r.get("dist52") or 0, 2),
+            round(r.get("ma20") or 0, 2), round(r.get("ma60") or 0, 2),
+            1 if r.get("bull") else 0, 1 if r.get("breakout") else 0,
+            1 if r.get("pullback") else 0, 1 if r.get("high60") else 0,
+            _LV.get(r.get("lv"), 0), r.get("score") or 0])
+    return {"idx": idx, "pool": slim, "bench20": bench20}
+
+
+TREND_POOL_KEYS = ["code", "名称", "close", "pct20", "rs", "dist52", "ma20", "ma60",
+                   "bull", "breakout", "pullback", "high60", "lv", "score"]
 
 
 def load_dates(conn):
@@ -1543,6 +1563,11 @@ def analyze_screener(conn, days, dates, trend, value):
             "SELECT code, roe, rev_growth FROM fin_hist WHERE roe IS NOT NULL ORDER BY date"):
         fin[c] = (roe, rg)
     for r in (trend.get("pool") or []):
+        if isinstance(r, list):  # P26-③ trend.pool 数组化兼容
+            r = dict(zip(TREND_POOL_KEYS, r))
+            r["lv"] = ("弱", "中", "强")[r.get("lv", 0)]
+            for _bk in ("bull", "breakout", "pullback", "high60"):
+                r[_bk] = bool(r[_bk])
         tscore = r.get("score") or 0
         tech = round(min(40, tscore / 12 * 40), 1)
         f = fin.get(r["code"])
@@ -2036,6 +2061,21 @@ def build(dates):
     # P23 技术形态：跨窗口扫描，必须在 conn 关闭前算完（顶层键不受 P12 分片影响）
     patterns = patterns_mod.detect(conn, dates)
     # P24 概念库：index 进 payload，成员明细由 _gen_board 拆写 concepts.json（懒加载）
+    # P26-③ seats 瘦身：seats.stocks 前端仅用于 lhb 上榜股的席位标签（slice(0,2)），
+    # 全量涨停股席位明细从不渲染 → 只保留 lhb 相关股票
+    for _d in dates:
+        _day = days.get(_d) or {}
+        _ext = _day.get("ext") or {}
+        _lhb = set()
+        for _k in ("lhb_zt", "lhb_top_buy"):
+            for _r in _ext.get(_k) or []:
+                _c = str(_r.get("代码") or "")
+                if _c:
+                    _lhb.add(_c)
+        _seats = _day.get("seats")
+        if isinstance(_seats, dict) and isinstance(_day.get("ext"), dict):
+            _stocks = _seats.get("stocks") or {}
+            _seats["stocks"] = {c: v for c, v in _stocks.items() if c in _lhb} if _lhb else {}
     conceptlib, concept_detail = load_conceptlib(conn, days, dates)
     conceptlib["detail"] = concept_detail  # _gen_board 拆写 concepts.json 后 pop 掉
     conn.close()

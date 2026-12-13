@@ -1760,6 +1760,14 @@ window.BOARD_DATA = __DATA__;
 
   function renderTrend() {
     var tr = data.trend;
+    if (tr && tr.pool && tr.pool.length && tr.pool[0].length) {  // P26-③ 数组化还原（幂等）
+      var LV3 = ["弱", "中", "强"];
+      tr.pool = tr.pool.map(function (a) {
+        return { code: a[0], "名称": a[1], close: a[2], pct20: a[3], rs: a[4], dist52: a[5],
+          ma20: a[6], ma60: a[7], bull: !!a[8], breakout: !!a[9], pullback: !!a[10],
+          high60: !!a[11], lv: LV3[a[12] || 0], score: a[13] };
+      });
+    }
     var boxIdx = document.getElementById("trend-idx");
     if (!tr || !tr.idx) { boxIdx.innerHTML = '<div class="empty">趋势数据采集中，今晚 21:30 自动更新后可见</div>'; return; }
     var html = '<div style="font-weight:600; font-size:var(--bui-type-t1); margin-bottom:12px;">指数趋势状态 <span style="font-size:var(--bui-type-body);color:var(--ink2);font-weight:400;">MA20/MA60/MA120 · 基准 20 日涨幅 ' + tr.bench20 + '%</span></div>';
@@ -2730,11 +2738,19 @@ window.BOARD_DATA = __DATA__;
   window.setRadarLang = function (l) { radarLang = l; renderRadar(); applyFolds(document); };
   window.toggleRadarSources = function () { radarSrcOpen = !radarSrcOpen; renderRadar(); applyFolds(document); };
 
+  var RADAR_DATA = null;
+  function ensureRadar(cb) {
+    if (RADAR_DATA) { cb(); return; }
+    fetch("radar.json").then(function (r) { return r.json(); }).then(function (j) {
+      RADAR_DATA = j || { items: [], tracks: [], status: [], ok: 0, total: 0, zh: 0, updated: "" }; cb();
+    }).catch(function () { RADAR_DATA = { items: [], tracks: [], status: [], ok: 0, total: 0, zh: 0, updated: "" }; cb(); });
+  }
   function renderRadar() {
     if (curView !== "radar") return;
     var box = document.getElementById("radar-body");
     if (!box) return;
-    var rd = data.radar || { items: [], tracks: [], status: [], ok: 0, total: 0, zh: 0, updated: "" };
+    if (!RADAR_DATA) { box.innerHTML = '<div class="empty">雷达加载中…</div>'; ensureRadar(renderRadar); return; }
+    var rd = RADAR_DATA;
     var items = rd.items || [], tracks = rd.tracks || [], status = rd.status || [];
 
     /* 覆盖状态条：来源 / 时点 / 覆盖状态，一眼可核查消息面是否可信 */
@@ -2811,11 +2827,19 @@ window.BOARD_DATA = __DATA__;
     box.innerHTML = html;
   }
 
+  var NEWS_DATA = null;
+  function ensureNews(cb) {
+    if (NEWS_DATA) { cb(); return; }
+    fetch("news.json").then(function (r) { return r.json(); }).then(function (j) {
+      NEWS_DATA = j || []; cb();
+    }).catch(function () { NEWS_DATA = []; cb(); });
+  }
   function renderNews() {
     if (curView !== "news") return;
     var box = document.getElementById("news-body");
     if (!box) return;
-    var list = data.news || [];
+    if (!NEWS_DATA) { box.innerHTML = '<div class="empty">资讯加载中…</div>'; ensureNews(renderNews); return; }
+    var list = NEWS_DATA;
     var cntMap = { "全部": list.length };
     list.forEach(function (n) { cntMap[n.category] = (cntMap[n.category] || 0) + 1; });
     var cats = ["全部", "业绩", "增减持", "回购", "质押", "问询", "政策", "宏观", "观点", "其他"];

@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script>(function(){var t='light';try{var s=localStorage.getItem('board-theme');if(s==='dark'||s==='light')t=s;}catch(e){}document.documentElement.setAttribute('data-theme',t);})();</script>
+<title>A股短线看板 · 涨停接力复盘</title>
+<style>/*__STYLES__*/</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+</head>
+<body>
+<div class="wrap">
+<button class="theme-tg" id="theme-tg" type="button" aria-label="切换深浅主题" title="切换深浅主题">
+<svg class="tg-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+<svg class="tg-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a7 7 0 0 0 10.7 10.7z"/></svg>
+</button>
+<script>(function(){
+var KEY='board-theme',root=document.documentElement,btn=document.getElementById('theme-tg');
+function label(t){if(!btn)return;var s=t==='dark'?'切换到米白浅色':'切换到石墨深色';btn.setAttribute('aria-label',s);btn.title=s;}
+label(root.getAttribute('data-theme')||'light');
+if(btn)btn.addEventListener('click',function(){
+  var t=root.getAttribute('data-theme')==='dark'?'light':'dark';
+  root.setAttribute('data-theme',t);try{localStorage.setItem(KEY,t);}catch(e){}label(t);
+});
+})();</script>
+<div class="shell">
+<div id="h-toast"></div>
+  <div class="topbar">
+    <div>
+      <h1>A股行情看板 · 短线 + 中长线趋势</h1>
+      <div class="sub" id="subline"></div>
+    </div>
+    <div class="datebar" id="datebar"></div>
+  </div>
+
+  <div class="tabs-wrap">
+    <input type="radio" name="mod" id="tab-short" checked>
+    <input type="radio" name="mod" id="tab-trend">
+    <input type="radio" name="mod" id="tab-value">
+    <div class="tabs">
+      <label for="tab-short">短线复盘</label>
+      <label for="tab-trend">中长线趋势</label>
+      <label for="tab-value">长线价值</label>
+    </div>
+
+  <div class="panel panel-short">
+  <div class="desk-grid">
+    <div class="col col-nav">
+      <div class="card nav-card">
+        <div class="brand">A股复盘台</div>
+        <div class="brand-sub" id="brand-sub">短线 · 涨停梯队</div>
+        <div id="nav-modules"></div>
+      </div>
+
+      <div class="card">
+        <div style="font-weight:600;font-size:var(--bui-type-hl);margin-bottom:8px;color:var(--ink2);">梯队筛选</div>
+        <div class="filters">
+          <div class="f-item">
+            <label>连板数</label>
+            <select id="f-lb">
+              <option value="0">全部</option>
+              <option value="1">仅首板</option>
+              <option value="2">2板</option>
+              <option value="3">3板</option>
+              <option value="4">4板及以上</option>
+            </select>
+          </div>
+          <div class="f-item">
+            <label>换手率 %</label>
+            <div style="display:flex; gap:6px; align-items:center;">
+              <input type="number" id="f-turn-min" placeholder="0" min="0" max="100">
+              <span style="color:var(--ink3); font-size:var(--bui-type-body);">~</span>
+              <input type="number" id="f-turn-max" placeholder="100" min="0" max="100">
+            </div>
+          </div>
+          <div class="f-item">
+            <label>封板时间</label>
+            <select id="f-seal">
+              <option value="all">全部</option>
+              <option value="early">早盘 ≤10:00</option>
+              <option value="mid">盘中</option>
+              <option value="late">尾盘 ≥14:30</option>
+            </select>
+          </div>
+          <div class="f-item">
+            <label>炸板</label>
+            <select id="f-zb">
+              <option value="all">全部</option>
+              <option value="0">0 次</option>
+              <option value="1">≥1 次</option>
+            </select>
+          </div>
+          <div class="f-item">
+            <label>操作</label>
+            <button class="btn" id="f-reset" type="button">重置</button>
+          </div>
+        </div>
+        <div class="ind-tags" id="ind-tags"></div>
+      </div>
+    </div>
+
+    <div class="col col-main">
+      <div class="view" id="view-stage">
+        <div class="card">
+          <div class="toolbar">
+            <div class="tb-title">涨停梯队 <span class="cnt" id="stage-cnt"></span></div>
+            <div class="tb-tip" id="stage-tip"></div>
+          </div>
+          <div id="stage-body"></div>
+        </div>
+        <div class="card">
+          <div class="toolbar">
+            <div class="tb-title">板块晋级率 <span class="cnt" id="promo-cnt"></span></div>
+            <div class="tb-tip">一进二 / 二进三 / 三进四 · 同比昨日（↑升 ↓降）</div>
+          </div>
+          <div id="promo-body"></div>
+        </div>
+        <div class="card">
+          <div class="toolbar">
+            <div class="tb-title">资金透视 <span class="cnt">复盘闭环</span></div>
+            <div class="tb-tip">昨日涨停表现 · 龙虎榜 · 板块资金 · 游资动向</div>
+          </div>
+          <div id="ext-card"></div>
+        </div>
+        <div class="card">
+          <div class="toolbar">
+            <div class="tb-title">解禁日历 · 未来 30 日</div>
+            <div class="tb-tip">东财数据中心 · 占总股本比 ≥5% 标红 · 解禁≠必跌，关注解禁前后的筹码结构</div>
+          </div>
+          <div id="unlock-body"></div>
+        </div>
+      </div>
+      <div class="view" id="view-alert" style="display:none">
+        <div class="card">
+          <div class="toolbar">
+            <div class="tb-title">溢价 · 异动预警</div>
+            <div class="tb-tip" id="alert-tip"></div>
+          </div>
+          <div id="pt-alert-bar"></div>
+          <div id="alert-body"></div>
+        </div>
+      </div>
+      <div class="view" id="view-patterns" style="display:none">
+        <div class="card">
+          <div class="toolbar">
+            <div class="tb-title">技术形态 <span class="cnt" id="pt-cnt"></span></div>
+            <div class="tb-tip">涨停池判板 + K 线量化 · 60 日窗口 · 触发日加红条高亮</div>
+          </div>
+          <div id="pt-body"></div>
+        </div>
+      </div>
+      <div class="view" id="view-concept" style="display:none">
+        <div class="card">
+          <div class="toolbar">
+            <div class="tb-title">概念库 <span class="cnt" id="cp-cnt"></span></div>
+            <div class="tb-tip">同花顺 375 + 新浪 172 概念 · 热度=成员今日涨停/涨幅 · 点击概念展开成员名单</div>
+          </div>
+          <div id="cp-hot"></div>
+          <div class="cp-tools">
+            <input id="cp-search" type="text" placeholder="搜索概念：华为昇腾 / 算力 / CPO / 液冷 / 存储芯片 …">
+            <select id="cp-sort">
+              <option value="zt">按今日涨停数</option>
+              <option value="up">按涨幅≥5% 数</option>
+              <option value="avg">按平均涨幅</option>
+              <option value="n">按成员数</option>
+            </select>
+          </div>
+          <div id="cp-body"></div>
+        </div>
+      </div>
+      <div class="view" id="view-cycle" style="display:none">
+        <div class="card">
+          <div class="toolbar"><div class="tb-title">情绪 · 周期</div></div>
+          <div id="cycle-body"></div>
+        </div>
+      </div>
+      <div class="view" id="view-anchor" style="display:none">
+        <div class="card">
+          <div class="toolbar">
+            <div class="tb-title">周期锚定链 <span class="cnt" id="anchor-cnt"></span></div>
+            <div class="tb-tip">属性簇取涨停原因标签 · 双字/谐音不拆 · 锚状态由 K 线量化</div>
+          </div>
+          <div id="anchor-sum"></div>
+          <div id="anchor-tools"></div>
+          <div id="anchor-relay"></div>
+          <div id="anchor-body"></div>
+        </div>
+      </div>
+      <div class="view" id="view-theme" style="display:none">
+        <div class="card">
+          <div class="toolbar"><div class="tb-title">主线 · 龙头 · 潜龙</div></div>
+          <div id="theme-body"></div>
+        </div>
+      </div>
+      <div class="view" id="view-news" style="display:none">
+        <div class="card">
+          <div class="toolbar">
+            <div class="tb-title">公告资讯 <span class="cnt" id="news-cnt"></span></div>
+            <div class="tb-tip">按发布时间倒序 · 关键词红字高亮</div>
+          </div>
+          <div id="news-body"></div>
+        </div>
+      </div>
+      <div class="view" id="view-radar" style="display:none">
+        <div class="card">
+          <div class="toolbar">
+            <div class="tb-title">资讯雷达 <span class="cnt" id="radar-cnt"></span></div>
+            <div class="tb-tip">12 赛道 · 106 个 RSS 源 · 按发布时间倒序</div>
+          </div>
+          <div id="radar-status"></div>
+          <div id="radar-srcs" style="display:none"></div>
+          <div id="radar-filters"></div>
+          <div id="radar-body"></div>
+        </div>
+      </div>
+      <div class="view" id="view-focus" style="display:none">
+        <div class="card">
+          <div class="toolbar">
+            <div class="tb-title">聚焦挖掘 <span class="cnt" id="foc-cnt"></span></div>
+            <div class="scr-tabs">
+              <button class="scr-btn active" data-f="focus" onclick="setFocusTab('focus')">市场聚焦</button>
+              <button class="scr-btn" data-f="np" onclick="setFocusTab('np')">字辈挖掘</button>
+              <button class="scr-btn" data-f="tlp" onclick="setFocusTab('tlp')">题材库</button>
+              <button class="scr-btn" data-f="cu" onclick="setFocusTab('cu')">补涨雷达</button>
+            </div>
+          </div>
+          <div class="ftab" id="ftab-focus">
+            <div class="tb-tip" style="margin-bottom:10px;">新股 / 并购重组 / 复牌等情绪共振标的 · 点名字看K线分时</div>
+            <div id="focus-body"></div>
+          </div>
+          <div class="ftab" id="ftab-np" style="display:none">
+            <div class="tb-tip" style="margin-bottom:10px;">同一汉字被 ≥3 只涨停共享 = 共识字辈（华字辈/洋字辈）· <span id="np-cnt"></span></div>
+            <div id="np-body"></div>
+          </div>
+          <div class="ftab" id="ftab-tlp" style="display:none">
+            <div class="tb-tip" style="margin-bottom:10px;">AI硬件·战略板块（中长线） / AI应用·传媒·消费（短线）· <span id="tl-cnt"></span></div>
+            <div id="tl-body"></div>
+          </div>
+          <div class="ftab" id="ftab-cu" style="display:none">
+            <div class="tb-tip" style="margin-bottom:10px;">龙头一字/断板/回调 → 板块内伴生补涨候选（字辈&gt;题材&gt;行业）· <span id="cu-cnt"></span></div>
+            <div id="cu-body"></div>
+          </div>
+        </div>
+      </div>
+      <div class="view" id="view-timeline" style="display:none">
+        <div class="card">
+          <div class="toolbar">
+            <div class="tb-title">时间线 <span class="cnt" id="tlp-cnt"></span></div>
+            <div class="scr-tabs">
+              <button class="scr-btn active" data-p="day" onclick="setTlPeriod('day')">当日</button>
+              <button class="scr-btn" data-p="week" onclick="setTlPeriod('week')">当周</button>
+              <button class="scr-btn" data-p="month" onclick="setTlPeriod('month')">当月</button>
+            </div>
+          </div>
+          <div class="tb-tip" id="tlp-tip"></div>
+          <div id="tlp-body"></div>
+        </div>
+      </div>
+      <div class="view" id="view-screener" style="display:none">
+        <div class="card">
+          <div class="toolbar">
+            <div class="tb-title">多因子选股器 <span class="cnt" id="scr-cnt"></span></div>
+            <div class="scr-tabs">
+              <button class="scr-btn active" data-m="short" onclick="setScrMode('short')">短线</button>
+              <button class="scr-btn" data-m="mid" onclick="setScrMode('mid')">中线</button>
+              <button class="scr-btn" data-m="long" onclick="setScrMode('long')">长线</button>
+            </div>
+          </div>
+          <div class="scr-note" id="scr-note"></div>
+          <div id="scr-body"></div>
+        </div>
+      </div>
+    </div>
+
+      <div class="col col-side">
+        <div class="card">
+          <div id="side-tone"></div>
+        </div>
+        <div class="card">
+          <div id="side-coredata"></div>
+        </div>
+        <div class="card">
+          <div id="side-prev"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel panel-trend">
+    <div class="card">
+      <div id="trend-idx"></div>
+    </div>
+    <div class="card">
+      <div class="filters">
+        <div class="f-item">
+          <label>强度档位</label>
+          <select id="t-lv">
+            <option value="all">全部</option>
+            <option value="强">仅强</option>
+            <option value="中">中及以上</option>
+          </select>
+        </div>
+        <div class="f-item">
+          <label>信号</label>
+          <select id="t-sig">
+            <option value="all">全部</option>
+            <option value="bk">仅突破</option>
+            <option value="pb">仅回踩</option>
+            <option value="hi">仅新高</option>
+          </select>
+        </div>
+        <div class="f-item">
+          <label>筛选</label>
+          <button class="btn" id="t-reset" type="button">重置</button>
+        </div>
+      </div>
+      <div id="trend-pool" style="margin-top:12px;"></div>
+    </div>
+  </div>
+
+  <div class="panel panel-value">
+    <div class="card">
+      <div id="value-card"></div>
+    </div>
+  </div>
+  </div>
+
+  <div class="disclaimer"><b>免责声明：</b>本看板数据来自公开行情接口（东方财富/乐咕乐股），仅供个人复盘研究参考，不构成投资建议。市场有风险，投资需谨慎。涨停原因、题材归类等字段将在后续版本完善。</div>
+  <div class="foot">A股短线看板 · 由 _gen_board.py 生成 · 数据仅供复盘参考</div>
+</div>
+</div>
+
+<script>
+window.BOARD_DATA = __DATA__;
+</script>
+<script>/*__APP__*/</script>
+</body>
+</html>

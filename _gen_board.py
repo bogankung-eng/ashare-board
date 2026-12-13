@@ -45,6 +45,16 @@ def main():
                 f.write(concept_json)
         except OSError as e:
             print(f"[警告] concepts.json 写入失败 {out_dir}: {e}")
+    # P26-③ news/radar 拆片懒加载（主文件不再内嵌，切到对应视图时 fetch）
+    news_json = json.dumps(data.pop("news", []), ensure_ascii=False, separators=(",", ":"))
+    radar_json = json.dumps(data.pop("radar", {}), ensure_ascii=False, separators=(",", ":"))
+    for out_dir in {os.path.dirname(OUT), os.path.join(BASE, "public")}:
+        for fname, blob in (("news.json", news_json), ("radar.json", radar_json)):
+            try:
+                with open(os.path.join(out_dir, fname), "w", encoding="utf-8") as f:
+                    f.write(blob)
+            except OSError as e:
+                print(f"[警告] {fname} 写入失败 {out_dir}: {e}")
     html = TEMPLATE.replace("__DATA__", json.dumps(data, ensure_ascii=False))
     # 供应链安全：gsap 内联（CDN 被墙时页面动画失效/白屏风险），本地 assets 优先，缺失时回退 CDN
     gsap_path = os.path.join(BASE, "assets", "gsap.min.js")
