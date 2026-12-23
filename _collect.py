@@ -825,12 +825,29 @@ def main():
     ap.add_argument("--force", action="store_true", help="强制重采（覆盖当日已有数据）")
     ap.add_argument("--rss-only", action="store_true", help="只刷新资讯雷达消息面（非交易日也可用）")
     ap.add_argument("--concept-only", action="store_true", help="只刷新概念库（非交易日也可用）")
+    ap.add_argument("--repair-pools", action="store_true", help="只定向补采当日股票池并更新门禁状态（不跑全量概念库）")
     ap.add_argument("--cons-full", action="store_true", help="概念库冷启动：同花顺首屏领涨全量抓（约 4 分钟）")
     args = ap.parse_args()
     date_str = args.date
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     conn = get_conn()
+    from boardlib.quality import record_pool_result, evaluate_day, mark_collect_status
+
+    if args.repair_pools:
+        if ak is None:
+            print("[错误] 缺少 akshare，无法补采股票池")
+            conn.close()
+            return
+        for kind, (_, label) in POOLS.items():
+            rows, n = fetch_pool(kind, date_str)
+            record_pool_result(conn, date_str, kind, rows, now, "" if rows is not None else "repair failed")
+            print(f"[{'OK' if rows is not None else '失败'}] {label} 补采 {0 if rows is None else n} 只")
+        v = evaluate_day(conn, date_str)
+        mark_collect_status(conn, date_str, "ok" if v["level"] == "ok" else "partial", now)
+        conn.close()
+        return
+
     if args.rss_only:
         fetch_radar(conn, date_str, now)
         conn.close()
@@ -862,9 +879,14 @@ def main():
     fetch_value(conn, date_str, now)
     fetch_news(conn, date_str, now)
 
-    if not args.force and conn.execute(
+    # 仅当 status='ok' 且涨停池非空才允许跳过（防止历史误标 ok 的缺池日被锁死）
+    skip_done = conn.execute(
         "SELECT 1 FROM collect_log WHERE date=? AND status='ok'", (date_str,)
-    ).fetchone():
+    ).fetchone()
+    zt_cnt = conn.execute(
+        "SELECT COUNT(*) FROM pool_daily WHERE date=? AND pool_type='zt'", (date_str,)
+    ).fetchone()[0]
+    if not args.force and skip_done and zt_cnt > 0:
         print(f"[跳过] {date_str} 已有成功记录（--force 可重采）")
         conn.close()
         return
@@ -873,18 +895,15 @@ def main():
     snapshot = {"date": date_str, "collected_at": now, "pools": {}, "breadth": None}
 
     # 1) 三类股票池
+    pool_ok_flags = {}
     for kind, (_, label) in POOLS.items():
         rows, n = fetch_pool(kind, date_str)
+        ok_flag, _n = record_pool_result(conn, date_str, kind, rows, now, "" if rows is not None else "fetch returned None")
+        pool_ok_flags[kind] = ok_flag
         if rows is None:
             print(f"[失败] {label} 获取失败")
             snapshot["pools"][kind] = []
             continue
-        conn.executemany(
-            "INSERT OR REPLACE INTO pool_daily(date, pool_type, code, name, data_json, collected_at)"
-            " VALUES (?,?,?,?,?,?)",
-            [(date_str, kind, code, name, json.dumps(item, ensure_ascii=False), now)
-             for code, name, item in rows],
-        )
         snapshot["pools"][kind] = [item for _, _, item in rows]
         print(f"[OK] {label} {n} 只")
 
@@ -915,10 +934,16 @@ def main():
     # 5) P6-A 席位明细（依赖龙虎榜已采集）
     fetch_seats(conn, date_str, now)
 
-    # 5) 日志
+    # 5) 日志：只有涨停池成功且非空才标 'ok' 进入看板 load_dates；部分失败标 'partial' 不锁死可重跑
+    zt_final_cnt = conn.execute(
+        "SELECT COUNT(*) FROM pool_daily WHERE date=? AND pool_type='zt'", (date_str,)
+    ).fetchone()[0]
+    final_status = "ok" if (pool_ok_flags.get("zt") and zt_final_cnt > 0) else "partial"
+    if final_status != "ok":
+        print(f"[警告] 核心池未齐（zt={zt_final_cnt}），collect_log 记 {final_status}（不纳入看板渲染，下次自动补采）")
     conn.execute(
         "INSERT OR REPLACE INTO collect_log(date, status, collected_at) VALUES (?,?,?)",
-        (date_str, "ok", now),
+        (date_str, final_status, now),
     )
     conn.commit()
     conn.close()

@@ -1274,11 +1274,22 @@ def _pool_lb_stat(stat):
 
 
 def _hhmm_to_min(t, default="150000"):
-    """'092500' → 565 分钟"""
-    s = str(t or default)
-    if len(s) >= 4 and s[:4].isdigit():
-        return int(s[:2]) * 60 + int(s[2:4])
-    return 900
+    """'092500' → 565 分钟；竞价一字/无首封时刻 '000000' → 9:30(570) 展示时点。
+
+    P27 根因修复：竞价封死一字板源数据返回 '000000'，原逻辑算出 t=0（0:00），
+    落在非交易时段外导致时间轴越界（test_day_timeline_snapshot 失败）。
+    """
+    s = str(t or default).strip()
+    if ":" in s:
+        p = s.split(":")
+        m = int(p[0]) * 60 + int(p[1]) if p[0].isdigit() and p[1].isdigit() else 900
+    elif len(s) >= 4 and s[:4].isdigit():
+        m = int(s[:2]) * 60 + int(s[2:4])
+    else:
+        m = 900
+    if m < 540:
+        return 570
+    return m if m <= 930 else 900
 
 
 def analyze_day_timeline(days, dates):
