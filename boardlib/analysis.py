@@ -1011,9 +1011,14 @@ def analyze_seal_time(pools):
     total = sum(cnt.values())
     if not total:
         return None
+    # 最大余数法分配整数百分比：保证五桶 pct 之和恒为 100（堆叠条满宽且无凑整缺口）
+    pcts = {k: v * 100 // total for k, v in cnt.items()}
+    diff = 100 - sum(pcts.values())
+    for k in sorted(cnt, key=lambda k: -(cnt[k] * 100 % total))[:diff]:
+        pcts[k] += 1
     return {
         "total": total,
-        "buckets": [{"label": k, "n": v, "pct": round(v / total * 100)}
+        "buckets": [{"label": k, "n": v, "pct": pcts[k]}
                     for k, v in cnt.items()],
         "early_pct": round((cnt["竞价"] + cnt["早盘"]) / total * 100),
         "late_pct": round(cnt["尾盘"] / total * 100),

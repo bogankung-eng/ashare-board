@@ -162,7 +162,21 @@ def test_seal_time_buckets(days):
     st = A.analyze_seal_time(dd[last]["pools"])
     assert st["total"] > 0
     assert sum(b["n"] for b in st["buckets"]) == st["total"]
-    assert sum(b["pct"] for b in st["buckets"]) in (99, 100, 101), "五桶百分比取整后应接近 100"
+    assert sum(b["pct"] for b in st["buckets"]) == 100, "五桶百分比之和应严格等于 100（最大余数法）"
+
+
+def test_seal_time_pct_exact_100_regression():
+    # 1,1,1,1,25（total=29）在旧独立四舍五入下得到 3+3+3+3+86=98
+    zt = ([{"首次封板时间": "092500"}]
+          + [{"首次封板时间": "093500"}]
+          + [{"首次封板时间": "103000"}]
+          + [{"首次封板时间": "133000"}]
+          + [{"首次封板时间": "145000"}] * 25)
+    st = A.analyze_seal_time({"zt": zt, "dt": [], "zb": []})
+    pcts = [b["pct"] for b in st["buckets"]]
+    assert st["total"] == 29
+    assert pcts == [4, 4, 3, 3, 86]
+    assert sum(pcts) == 100
 
 
 # ---------- P12 数据分片 ----------
